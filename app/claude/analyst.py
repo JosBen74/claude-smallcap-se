@@ -3,6 +3,7 @@
 import json
 from typing import Any
 
+import anthropic
 from anthropic import Anthropic
 
 from ..config import get_settings
@@ -11,6 +12,10 @@ from .prompts import (
     DAILY_CHECK_PROMPT,
     STOCK_ANALYSIS_PROMPT,
 )
+
+
+class AnalystError(Exception):
+    """Anropet till Claude misslyckades eller gav ett oanvändbart svar."""
 
 
 class Analyst:
@@ -24,24 +29,52 @@ class Analyst:
         """
         settings = get_settings()
         self.client = Anthropic(api_key=api_key or settings.anthropic_api_key)
-        self.model = "claude-sonnet-4-20250514"
+        self.model = "claude-opus-5"
 
-    def _call_claude(self, prompt: str, max_tokens: int = 2000) -> str:
+    def _call_claude(self, prompt: str, max_tokens: int = 16000) -> str:
         """Anropa Claude API.
 
+        Modellen tänker adaptivt, så svaret innehåller både thinking-block och
+        text. Texten plockas ut genom att leta efter rätt blocktyp i stället
+        för att anta att den ligger först. Tänkandet räknas dessutom mot
+        max_tokens, vilket är skälet till det höjda taket.
+
         Args:
-            prompt: Prompttext
-            max_tokens: Max tokens i svar
+            prompt: Prompttext.
+            max_tokens: Tak för svaret inklusive tänkande.
 
         Returns:
-            Claude's svar
+            Claudes svar som text.
+
+        Raises:
+            AnalystError: Om anropet misslyckas eller svaret saknar text.
         """
-        message = self.client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
+        try:
+            message = self.client.messages.create(
+                model=self.model,
+                max_tokens=max_tokens,
+                messages=[{"role": "user", "content": prompt}],
+            )
+        except anthropic.APIStatusError as exc:
+            raise AnalystError(
+                f"Claude svarade med fel {exc.status_code}: {exc.message}"
+            ) from exc
+        except anthropic.APIConnectionError as exc:
+            raise AnalystError(f"Kunde inte nå Claude: {exc}") from exc
+
+        if message.stop_reason == "max_tokens":
+            raise AnalystError(
+                f"Svaret klipptes vid {max_tokens} tokens. Höj taket, annars "
+                f"blir JSON-svaret ofullständigt."
+            )
+
+        for block in message.content:
+            if block.type == "text":
+                return block.text
+
+        raise AnalystError(
+            f"Svaret innehöll ingen text (stop_reason: {message.stop_reason})"
         )
-        return message.content[0].text
 
     def _parse_json_response(self, response: str) -> dict[str, Any]:
         """Parsea JSON från Claude-svar.

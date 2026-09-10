@@ -32,17 +32,21 @@ class NewsAggregator:
             "name": "Avanza Blogg",
             "enabled": True,
         },
+        # Kontrollerade 2026-09-10. digital.di.se/rss ger 404 sedan tidigare,
+        # www.di.se/rss svarar 200 med giltig RSS.
         "di_rss": {
-            "url": "https://digital.di.se/rss",
+            "url": "https://www.di.se/rss",
             "name": "Dagens Industri",
             "enabled": True,
         },
-        # Inaktiverade - returnerar 404
+        # svd.se/feed/naringsliv.rss ger 400, men articles.rss svarar 200.
         "svd_naringsliv": {
-            "url": "https://www.svd.se/feed/naringsliv.rss",
-            "name": "SvD Näringsliv",
-            "enabled": False,
+            "url": "https://www.svd.se/feed/articles.rss",
+            "name": "SvD",
+            "enabled": True,
         },
+        # Avstängd: flödet omdirigerar till inloggning hos worldoftulo.com
+        # och går inte att läsa utan prenumeration.
         "affarsvarlden": {
             "url": "https://www.affarsvarlden.se/feed",
             "name": "Affärsvärlden",

@@ -23,6 +23,7 @@ ACTION_LABELS = {
     "sell": "Sälj",
     "reduce": "Minska",
     "hold": "Behåll",
+    "avstå": "Avstå",
 }
 
 ACTION_COLORS = {
@@ -30,6 +31,7 @@ ACTION_COLORS = {
     "sell": "#D24B4B",
     "reduce": "#F5BD41",
     "hold": "#6b7280",
+    "avstå": "#6b7280",
 }
 
 RISK_LABELS = {"low": "låg risk", "medium": "medelrisk", "high": "hög risk"}
@@ -150,14 +152,27 @@ def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[st
     for item in result.get("sell_recommendations") or []:
         action = str(item.get("action", "sell")).lower()
         ticker = item.get("ticker", "")
-
         position = portfolio.state.positions.get(ticker)
-        if position and action == "sell":
+
+        # Analysen listar ibland ett bolag du inte äger, som ett avstå-råd.
+        # Att visa det som en säljorder inbjuder till en felaktig order i
+        # Avanza, så det märks om till "avstå" och räknas inte som åtgärd.
+        if position is None:
+            rows.append(
+                _action_row(
+                    "avstå",
+                    ticker,
+                    "du äger inte detta",
+                    item.get("reasoning", ""),
+                    item.get("news_impact", ""),
+                )
+            )
+            continue
+
+        if action == "sell":
             amount = f"hela innehavet, {position.shares} st"
-        elif position and action == "reduce":
-            amount = f"del av {position.shares} st"
         else:
-            amount = "—"
+            amount = f"del av {position.shares} st"
 
         rows.append(
             _action_row(

@@ -112,9 +112,12 @@ SAMPLE_TICKERS = [
     "BOOZT",  # Boozt
     "BICO",  # BICO Group
     "CINT",  # Cint Group
-    "STILLFRONT",  # Stillfront Group
+    "SF",  # Stillfront Group. Hette STILLFRONT här, vilket ger 404 hos Yahoo.
     "VIMIAN",  # Vimian Group
-    "NORDNET",  # Nordnet
-    "AVANZA",  # Avanza Bank
+    "SAVE",  # Nordnet AB. Hette NORDNET här, vilket ger 404 hos Yahoo.
+    "AZA",  # Avanza Bank Holding. Hette AVANZA här, vilket ger 404 hos Yahoo.
     "LIFCO-B",  # Lifco
 ]
+# Symbolerna får .ST-suffix när de slås upp. Kontrollera alltid en ny symbol
+# mot bolagsnamnet innan den läggs till: utan suffix matchar Yahoo fel bolag,
+# och CINT pekar då på brasilianska CI&T i stället för Cint Group.
