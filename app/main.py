@@ -329,13 +329,25 @@ def _weekly_plain_text(result: dict, portfolio: Portfolio) -> str:
         lines.append(f"\nKÖP {rec.get('ticker', '')}{amount}")
         lines.append(f"  {rec.get('reasoning', '')}")
 
-    for rec in sells:
+    owned = set(portfolio.state.positions)
+    actual_sells = [rec for rec in sells if rec.get("ticker") in owned]
+    not_owned = [rec for rec in sells if rec.get("ticker") not in owned]
+
+    for rec in actual_sells:
         action = "SÄLJ" if str(rec.get("action", "sell")).lower() == "sell" else "MINSKA"
         lines.append(f"\n{action} {rec.get('ticker', '')}")
         lines.append(f"  {rec.get('reasoning', '')}")
 
-    if not buys and not sells:
+    if not buys and not actual_sells:
         lines.append("\nInga åtgärder föreslås den här veckan.")
+
+    # Bolag du inte äger kan inte säljas. De listas som avstå, aldrig som order.
+    avoid = list(result.get("avoid_candidates") or []) + not_owned
+    if avoid:
+        lines.append("\n\nAVSTÅ (du äger inte dessa)")
+        for rec in avoid:
+            lines.append(f"\n{rec.get('ticker', '')}")
+            lines.append(f"  {rec.get('reasoning', '')}")
 
     holds = result.get("hold_positions") or []
     if holds:
@@ -357,12 +369,47 @@ def _weekly_plain_text(result: dict, portfolio: Portfolio) -> str:
     return "\n".join(lines)
 
 
+def _collect_profiles(result: dict, portfolio: Portfolio) -> dict:
+    """Hämta korta bolagsbeskrivningar för alla tickers i brevet.
+
+    Beskrivningarna bygger på bolagens egna verksamhetsuppgifter och cachas
+    i ett halvår, så det här kostar bara något den vecka ett nytt bolag
+    dyker upp.
+
+    Args:
+        result: Analysresultatet.
+        portfolio: Portföljen.
+
+    Returns:
+        Avbildning från ticker till beskrivning.
+    """
+    from .claude.analyst import Analyst
+    from .data.company_profile import describe_many
+
+    tickers = list(portfolio.state.positions)
+    for key in ("buy_recommendations", "sell_recommendations", "avoid_candidates"):
+        for item in result.get(key) or []:
+            ticker = item.get("ticker")
+            if ticker:
+                tickers.append(ticker)
+
+    console.print(f"Hämtar bolagsbeskrivningar för {len(set(tickers))} bolag...")
+
+    try:
+        return describe_many(tickers, Analyst())
+    except Exception as exc:  # noqa: BLE001
+        console.print(f"[yellow]Kunde inte hämta beskrivningar: {exc}[/yellow]")
+        return {}
+
+
 def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
     """Skicka veckobrevet via e-post."""
     from .reporting.notifications import send_email_report
     from .reporting.weekly_letter import build_weekly_letter
 
-    subject, body_html = build_weekly_letter(result, portfolio)
+    profiles = _collect_profiles(result, portfolio)
+
+    subject, body_html = build_weekly_letter(result, portfolio, profiles)
     body_text = _weekly_plain_text(result, portfolio)
 
     if send_email_report(subject, body_text, body_html=body_html):

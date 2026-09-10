@@ -67,15 +67,17 @@ def _action_row(
     amount_text: str,
     reasoning: str,
     news_impact: str = "",
+    profile: str = "",
 ) -> str:
     """Bygg en rad i åtgärdstabellen.
 
     Args:
-        action: buy, sell, reduce eller hold.
+        action: buy, sell, reduce, hold eller avstå.
         ticker: Aktiens symbol.
         amount_text: Belopp eller annan storleksangivelse.
         reasoning: Motivering från analysen.
         news_impact: Nyhetspåverkan, om analysen angav någon.
+        profile: Kort beskrivning av bolagets verksamhet.
 
     Returns:
         HTML för en tabellrad.
@@ -90,6 +92,13 @@ def _action_row(
             f"Nyheter: {_esc(news_impact)}</div>"
         )
 
+    profile_block = ""
+    if profile:
+        profile_block = (
+            f'<div style="color:#6b7280;font-size:13px;font-weight:400;'
+            f'margin-top:3px;white-space:normal">{_esc(profile)}</div>'
+        )
+
     return f"""
       <tr style="border-top:1px solid #e5e7eb">
         <td style="padding:12px 8px;vertical-align:top">
@@ -97,8 +106,8 @@ def _action_row(
             background:{color};color:#ffffff;font-size:12px;font-weight:600">
             {label}</span>
         </td>
-        <td style="padding:12px 8px;vertical-align:top;white-space:nowrap">
-          <strong>{_esc(ticker)}</strong>
+        <td style="padding:12px 8px;vertical-align:top;min-width:150px">
+          <strong>{_esc(ticker)}</strong>{profile_block}
         </td>
         <td style="padding:12px 8px;vertical-align:top;white-space:nowrap">
           {_esc(amount_text)}
@@ -110,17 +119,23 @@ def _action_row(
     """
 
 
-def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[str, int]:
+def _build_action_rows(
+    result: dict[str, Any],
+    portfolio: Portfolio,
+    profiles: dict[str, str] | None = None,
+) -> tuple[str, int]:
     """Bygg alla rader för åtgärdstabellen.
 
     Args:
         result: Analysresultatet.
         portfolio: Portföljen, används för att räkna om procent till kronor.
+        profiles: Korta bolagsbeskrivningar per ticker.
 
     Returns:
         Tupel med HTML och antalet åtgärder som kräver handling.
     """
     total_value = portfolio.total_value
+    profiles = profiles or {}
     rows: list[str] = []
     actionable = 0
 
@@ -138,16 +153,31 @@ def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[st
         if risk:
             amount = f"{amount}<br><span style='color:#6b7280;font-size:13px'>{risk}</span>"
 
+        ticker = item.get("ticker", "")
         rows.append(
             _action_row(
                 "buy",
-                item.get("ticker", ""),
+                ticker,
                 amount or "—",
                 item.get("reasoning", ""),
                 item.get("news_impact", ""),
+                profiles.get(ticker, ""),
             )
         )
         actionable += 1
+
+    for item in result.get("avoid_candidates") or []:
+        ticker = item.get("ticker", "")
+        rows.append(
+            _action_row(
+                "avstå",
+                ticker,
+                "ingen åtgärd",
+                item.get("reasoning", ""),
+                item.get("news_impact", ""),
+                profiles.get(ticker, ""),
+            )
+        )
 
     for item in result.get("sell_recommendations") or []:
         action = str(item.get("action", "sell")).lower()
@@ -165,6 +195,7 @@ def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[st
                     "du äger inte detta",
                     item.get("reasoning", ""),
                     item.get("news_impact", ""),
+                    profiles.get(ticker, ""),
                 )
             )
             continue
@@ -181,6 +212,7 @@ def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[st
                 amount,
                 item.get("reasoning", ""),
                 item.get("news_impact", ""),
+                profiles.get(ticker, ""),
             )
         )
         actionable += 1
@@ -195,11 +227,14 @@ def _build_action_rows(result: dict[str, Any], portfolio: Portfolio) -> tuple[st
     return "".join(rows), actionable
 
 
-def _holdings_rows(portfolio: Portfolio) -> str:
+def _holdings_rows(
+    portfolio: Portfolio, profiles: dict[str, str] | None = None
+) -> str:
     """Bygg tabellrader för nuvarande innehav.
 
     Args:
         portfolio: Portföljen.
+        profiles: Korta bolagsbeskrivningar per ticker.
 
     Returns:
         HTML för tabellkroppen.
@@ -212,14 +247,23 @@ def _holdings_rows(portfolio: Portfolio) -> str:
             "<code>sync-holdings</code>.</td></tr>"
         )
 
+    profiles = profiles or {}
     rows: list[str] = []
     for ticker, position in sorted(positions.items()):
         pnl = position.unrealized_pnl_pct
+        profile = profiles.get(ticker, "")
+        profile_block = (
+            f'<div style="color:#6b7280;font-size:12px;font-weight:400;'
+            f'margin-top:2px">{_esc(profile)}</div>'
+            if profile
+            else ""
+        )
         color = "#558434" if pnl >= 0 else "#D24B4B"
         rows.append(
             f"""
             <tr style="border-top:1px solid #e5e7eb">
-              <td style="padding:10px 8px"><strong>{_esc(ticker)}</strong></td>
+              <td style="padding:10px 8px"><strong>{_esc(ticker)}</strong>
+                {profile_block}</td>
               <td style="padding:10px 8px;text-align:right">{position.shares} st</td>
               <td style="padding:10px 8px;text-align:right">
                 {_money(position.market_value)}</td>
@@ -250,7 +294,9 @@ def _section(title: str, text: str) -> str:
 
 
 def build_weekly_letter(
-    result: dict[str, Any], portfolio: Portfolio
+    result: dict[str, Any],
+    portfolio: Portfolio,
+    profiles: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Bygg veckobrevets ämnesrad och HTML-kropp.
 
@@ -266,7 +312,8 @@ def build_weekly_letter(
     today = datetime.now()
     week = today.isocalendar().week
 
-    action_rows, actionable = _build_action_rows(result, portfolio)
+    profiles = profiles or {}
+    action_rows, actionable = _build_action_rows(result, portfolio, profiles)
 
     if actionable:
         subject = f"Aktiebrev v{week}: {actionable} åtgärder föreslås"
@@ -301,7 +348,7 @@ def build_weekly_letter(
       <h2 style="font-size:17px;margin:0 0 8px">Dina innehav</h2>
       <table style="width:100%;border-collapse:collapse;margin-bottom:28px;
         font-size:14px">
-        <tbody>{_holdings_rows(portfolio)}</tbody>
+        <tbody>{_holdings_rows(portfolio, profiles)}</tbody>
       </table>
 
       {_section("Marknadsutblick", str(result.get("market_outlook", "")))}

@@ -32,6 +32,10 @@ WEEKLY_ANALYSIS_PROMPT = """Du är en erfaren aktieanalytiker specialiserad på 
 
 3. Identifiera positioner att avyttra eller minska med motivering
    - Beakta särskilt negativa nyheter som kan påverka kursen
+   - KRITISKT: sell_recommendations får ENDAST innehålla tickers som finns
+     under "Nuvarande positioner" i portföljstatusen ovan. En kandidat du
+     avråder från att köpa är INTE en säljrekommendation, eftersom man inte
+     kan sälja något man inte äger. Lägg sådana i avoid_candidates i stället.
 
 4. Ge en kort marknadsutblick (2-3 meningar) baserat på makronyheter
 
@@ -58,6 +62,12 @@ Svara i JSON-format:
     }}
   ],
   "hold_positions": ["TICKER1", "TICKER2"],
+  "avoid_candidates": [
+    {{
+      "ticker": "TICKER",
+      "reasoning": "Varför kandidaten inte är värd att köpa just nu"
+    }}
+  ],
   "market_outlook": "Marknadsutblick baserad på makronyheter...",
   "news_summary": "Kort sammanfattning av veckans viktigaste nyheter",
   "confidence_level": "low|medium|high"
