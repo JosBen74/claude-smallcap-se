@@ -452,6 +452,40 @@ def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
         console.print("[red]Kunde inte skicka e-post[/red]")
 
 
+def resend_letter() -> None:
+    """Bygg och skicka brevet från senast sparade analys.
+
+    Kör ingen ny analys och kostar därför ingenting hos Claude, utöver
+    eventuella bolagsbeskrivningar som saknas i cachen. Användbart när brevet
+    ändrats och du vill se resultatet, eller när e-posten fastnade.
+    """
+    import json
+    from pathlib import Path
+
+    reports = sorted(Path("data/reports").glob("weekly_*.json"))
+    if not reports:
+        console.print("[red]Ingen sparad veckoanalys hittad[/red]")
+        raise SystemExit(1)
+
+    latest = reports[-1]
+    try:
+        data = json.loads(latest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        console.print(f"[red]Kunde inte läsa {latest.name}: {exc}[/red]")
+        raise SystemExit(1)
+
+    result = data.get("analysis") or {}
+    if not result:
+        console.print(f"[red]{latest.name} saknar analysdata[/red]")
+        raise SystemExit(1)
+
+    console.print(f"Skickar om brevet från [bold]{latest.name}[/bold]\n")
+
+    portfolio = Portfolio()
+    portfolio.update_prices()
+    _send_weekly_email(result, portfolio)
+
+
 def sync_holdings() -> None:
     """Läs in dina faktiska innehav från data/holdings.yaml."""
     from .trading.holdings import HOLDINGS_PATH, HoldingsError, ensure_template
@@ -611,6 +645,7 @@ def main() -> None:
             "performance",
             "smart",
             "sync-holdings",
+            "letter",
         ],
         nargs="?",
         default="daily",
@@ -641,6 +676,8 @@ def main() -> None:
         smart_daily(send_email=args.email)
     elif args.command == "sync-holdings":
         sync_holdings()
+    elif args.command == "letter":
+        resend_letter()
 
 
 if __name__ == "__main__":
