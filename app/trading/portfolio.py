@@ -82,10 +82,16 @@ class Portfolio:
         self._load()
 
     def _load(self) -> None:
-        """Ladda portfölj från fil."""
-        if self.data_path.exists():
-            with open(self.data_path) as f:
-                data = json.load(f)
+        """Ladda portfölj från fil.
+
+        En fil som finns men är tom eller trasig får aldrig krascha
+        körningen. Den flyttas undan med tidsstämpel och ersätts av en ny
+        portfölj, så att felet syns i stället för att stoppa allt.
+        """
+        raw = self._read_state_file()
+
+        if raw is not None:
+            data = raw
 
             self.state = PortfolioState(
                 positions={
@@ -107,6 +113,54 @@ class Portfolio:
                 last_updated=datetime.now().isoformat(),
             )
             self._save()
+
+    def _read_state_file(self) -> dict[str, Any] | None:
+        """Läs portföljfilen och hantera tom eller trasig fil.
+
+        Returns:
+            Portföljdata, eller None om filen saknas, är tom eller inte går
+            att tolka. I de två senare fallen flyttas filen undan först.
+        """
+        if not self.data_path.exists():
+            return None
+
+        text = self.data_path.read_text(encoding="utf-8").strip()
+        if not text:
+            self._quarantine("filen var tom")
+            return None
+
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            self._quarantine(f"filen gick inte att tolka som JSON: {exc}")
+            return None
+
+        if not isinstance(data, dict):
+            self._quarantine("filen innehöll inte ett objekt")
+            return None
+
+        return data
+
+    def _quarantine(self, reason: str) -> None:
+        """Flytta undan en oanvändbar portföljfil i stället för att skriva över.
+
+        Args:
+            reason: Varför filen inte gick att använda. Skrivs ut så att
+                felet syns i loggen i stället för att passera tyst.
+        """
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.data_path.with_name(f"{self.data_path.stem}.{stamp}.trasig")
+        try:
+            self.data_path.replace(backup)
+            print(
+                f"VARNING: {self.data_path.name} kunde inte läsas ({reason}). "
+                f"Sparad som {backup.name}. Ny portfölj skapas."
+            )
+        except OSError as exc:
+            print(
+                f"VARNING: {self.data_path.name} kunde inte läsas ({reason}) "
+                f"och gick inte heller att flytta undan: {exc}"
+            )
 
     def _save(self) -> None:
         """Spara portfölj till fil."""

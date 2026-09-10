@@ -2,7 +2,7 @@
 REM Daglig aktie-rapport med e-post
 REM Körs automatiskt via Windows Task Scheduler
 
-cd /d C:\Users\josef\claude-smallcap-se
+cd /d C:\Users\josef\Privat\projekt\claude-smallcap-se
 
 REM Aktivera rätt Python-miljö om behövs
 REM call venv\Scripts\activate.bat

@@ -88,18 +88,20 @@ def generate_smart_daily_report(portfolio: Portfolio) -> dict[str, Any]:
 
     # Analysera varje position
     for ticker, pos in portfolio.state.positions.items():
-        # Hämta dagens förändring
+        # Hämta dagens förändring via stock info (mer tillförlitligt än history)
         daily_change_pct = 0.0
         daily_change_sek = 0.0
         try:
-            history = get_swedish_stock(ticker, period="5d")
-            if len(history) >= 2:
-                prev_close = history["Close"].iloc[-2]
-                current = history["Close"].iloc[-1]
-                daily_change_pct = ((current - prev_close) / prev_close) * 100
-                daily_change_sek = (current - prev_close) * pos.shares
-        except:
-            pass
+            info = get_stock_info(ticker)
+            current_price = info.get("current_price")
+            previous_close = info.get("previous_close")
+
+            if current_price and previous_close and previous_close > 0:
+                daily_change_pct = ((current_price - previous_close) / previous_close) * 100
+                daily_change_sek = (current_price - previous_close) * pos.shares
+        except Exception as e:
+            # Logga felet istället för att ignorera det
+            print(f"Varning: Kunde inte hämta daglig förändring för {ticker}: {e}")
 
         total_daily_change_sek += daily_change_sek
 

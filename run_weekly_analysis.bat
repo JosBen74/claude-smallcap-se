@@ -2,7 +2,7 @@
 REM Veckovis djupanalys med e-post
 REM Körs automatiskt via Windows Task Scheduler (fredagar)
 
-cd /d C:\Users\josef\claude-smallcap-se
+cd /d C:\Users\josef\Privat\projekt\claude-smallcap-se
 
 echo [%date% %time%] Startar veckovis djupanalys...
 python -m app.main weekly --email

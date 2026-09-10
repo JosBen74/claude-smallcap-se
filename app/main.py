@@ -1,7 +1,13 @@
 """Huvudentry för Claude Small-Cap SE."""
 
 import argparse
+import sys
 from datetime import datetime
+
+# Svenska tecken i konsolen. Både stdout och stderr, eftersom tracebacks,
+# sys.exit och logging skriver till stderr.
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 
 from rich.console import Console
 
@@ -14,7 +20,7 @@ from .trading.portfolio import Portfolio
 from .trading.rules import RiskManager
 from .reporting.daily_report import DailyReport
 from .reporting.performance import PerformanceTracker
-from .reporting.notifications import send_daily_report_email, send_smart_report_email
+from .reporting.notifications import send_smart_report_email
 from .reporting.smart_report import generate_smart_daily_report, format_smart_email
 from .claude.analyst import Analyst
 from .analysis.technical import TechnicalAnalysis
@@ -25,7 +31,7 @@ from .data.yfinance_se import get_stock_info, get_swedish_stock
 console = Console()
 
 
-def daily_run(send_email: bool = False) -> None:
+def daily_run(**kwargs) -> None:
     """Daglig körning - uppdatera priser och kontrollera regler."""
     console.print("[bold blue]Claude Small-Cap SE - Daglig körning[/bold blue]\n")
 
@@ -61,14 +67,6 @@ def daily_run(send_email: bool = False) -> None:
     # Spara rapport
     filepath = reporter.save_markdown(report)
     console.print(f"\n[dim]Rapport sparad: {filepath}[/dim]")
-
-    # Skicka e-post om flagga är satt
-    if send_email:
-        console.print("\nSkickar e-postrapport...")
-        if send_daily_report_email(report):
-            console.print("[green]E-post skickad![/green]")
-        else:
-            console.print("[red]Kunde inte skicka e-post[/red]")
 
     # Spara performance snapshot
     tracker = PerformanceTracker()
@@ -298,34 +296,108 @@ def _save_weekly_report(result: dict, portfolio: Portfolio) -> None:
     console.print(f"\n[dim]Rapport sparad: {filepath}[/dim]")
 
 
+def _weekly_plain_text(result: dict, portfolio: Portfolio) -> str:
+    """Bygg en läsbar textversion av veckobrevet.
+
+    Args:
+        result: Analysresultatet.
+        portfolio: Portföljen.
+
+    Returns:
+        Brödtext för e-postklienter som inte visar HTML.
+    """
+    lines = [
+        f"Aktiebrev vecka {datetime.now().isocalendar().week}",
+        f"Portföljvärde: {portfolio.total_value:,.0f} SEK".replace(",", " "),
+        "",
+        "ATT GÖRA",
+    ]
+
+    buys = result.get("buy_recommendations") or []
+    sells = result.get("sell_recommendations") or []
+
+    for rec in buys:
+        allocation = rec.get("allocation_pct")
+        amount = ""
+        if isinstance(allocation, (int, float)) and not isinstance(allocation, bool):
+            belopp = portfolio.total_value * allocation / 100
+            amount = f" för cirka {belopp:,.0f} kr ({allocation:g} %)".replace(",", " ")
+        lines.append(f"\nKÖP {rec.get('ticker', '')}{amount}")
+        lines.append(f"  {rec.get('reasoning', '')}")
+
+    for rec in sells:
+        action = "SÄLJ" if str(rec.get("action", "sell")).lower() == "sell" else "MINSKA"
+        lines.append(f"\n{action} {rec.get('ticker', '')}")
+        lines.append(f"  {rec.get('reasoning', '')}")
+
+    if not buys and not sells:
+        lines.append("\nInga åtgärder föreslås den här veckan.")
+
+    holds = result.get("hold_positions") or []
+    if holds:
+        lines.append(
+            "\nBehåll utan ändring: " + ", ".join(str(t) for t in holds)
+        )
+
+    if result.get("market_outlook"):
+        lines.append(f"\n\nMARKNADSUTBLICK\n{result['market_outlook']}")
+    if result.get("news_summary"):
+        lines.append(f"\n\nVECKANS NYHETER\n{result['news_summary']}")
+
+    lines.append(
+        "\n\nUnderlaget är framtaget automatiskt och är inte finansiell "
+        "rådgivning. Kontrollera kurs och belopp i Avanza innan du handlar. "
+        "Uppdatera data/holdings.yaml efter att du handlat."
+    )
+
+    return "\n".join(lines)
+
+
 def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
-    """Skicka veckorapport via e-post."""
+    """Skicka veckobrevet via e-post."""
     from .reporting.notifications import send_email_report
+    from .reporting.weekly_letter import build_weekly_letter
 
-    subject = f"Veckoanalys {datetime.now().strftime('%Y-%m-%d')} | {portfolio.total_value:,.0f} SEK"
+    subject, body_html = build_weekly_letter(result, portfolio)
+    body_text = _weekly_plain_text(result, portfolio)
 
-    body = f"""VECKOVIS DJUPANALYS - Claude Small-Cap SE
-{'='*50}
-
-KOPREKOMMODATIONER
-"""
-    for rec in result.get("buy_recommendations", []):
-        body += f"\n{rec['ticker']} ({rec.get('allocation_pct', 5)}% allokering)\n"
-        body += f"  Risk: {rec.get('risk_level', 'medium')}\n"
-        body += f"  {rec.get('reasoning', '')}\n"
-
-    if result.get("sell_recommendations"):
-        body += "\nSALJREKOMMENDATIONER\n"
-        for rec in result["sell_recommendations"]:
-            body += f"\n{rec['ticker']}: {rec.get('reasoning', '')}\n"
-
-    body += f"\nMARKNADSUTBLICK\n{result.get('market_outlook', '')}\n"
-    body += f"\nKonfidensniva: {result.get('confidence_level', 'medium')}\n"
-
-    if send_email_report(subject, body):
-        console.print("[green]Veckorapport skickad via e-post![/green]")
+    if send_email_report(subject, body_text, body_html=body_html):
+        console.print("[green]Veckobrevet skickat![/green]")
     else:
         console.print("[red]Kunde inte skicka e-post[/red]")
+
+
+def sync_holdings() -> None:
+    """Läs in dina faktiska innehav från data/holdings.yaml."""
+    from .trading.holdings import HOLDINGS_PATH, HoldingsError, ensure_template
+    from .trading.holdings import sync_to_portfolio
+
+    if ensure_template():
+        console.print(f"[yellow]Skapade mall: {HOLDINGS_PATH}[/yellow]")
+        console.print("Fyll i dina innehav och kör kommandot igen.")
+        return
+
+    portfolio = Portfolio()
+
+    try:
+        summary = sync_to_portfolio(portfolio)
+    except HoldingsError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise SystemExit(1)
+
+    portfolio.update_prices()
+
+    console.print("[bold]Innehav synkade[/bold]\n")
+    console.print(f"Antal innehav: {summary['count']}")
+    console.print(f"Kassa: {summary['cash']:,.0f} SEK".replace(",", " "))
+    console.print(
+        f"Portföljvärde: {portfolio.total_value:,.0f} SEK".replace(",", " ")
+    )
+
+    if summary["added"]:
+        console.print(f"[green]Tillkomna: {', '.join(summary['added'])}[/green]")
+    if summary["removed"]:
+        console.print(f"[yellow]Borttagna: {', '.join(summary['removed'])}[/yellow]")
 
 
 def show_portfolio() -> None:
@@ -447,7 +519,14 @@ def main() -> None:
     )
     parser.add_argument(
         "command",
-        choices=["daily", "weekly", "portfolio", "performance", "smart"],
+        choices=[
+            "daily",
+            "weekly",
+            "portfolio",
+            "performance",
+            "smart",
+            "sync-holdings",
+        ],
         nargs="?",
         default="daily",
         help="Kommando att köra",
@@ -466,7 +545,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "daily":
-        daily_run(send_email=args.email)
+        daily_run()
     elif args.command == "weekly":
         weekly_analysis(send_email=args.email)
     elif args.command == "portfolio":
@@ -475,6 +554,8 @@ def main() -> None:
         show_performance()
     elif args.command == "smart":
         smart_daily(send_email=args.email)
+    elif args.command == "sync-holdings":
+        sync_holdings()
 
 
 if __name__ == "__main__":
