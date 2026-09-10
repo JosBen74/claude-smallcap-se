@@ -41,13 +41,54 @@ class PerformanceTracker:
         self._load()
 
     def _load(self) -> None:
-        """Ladda historik från fil."""
-        if self.data_path.exists():
-            with open(self.data_path) as f:
-                data = json.load(f)
-            self.snapshots = [DailySnapshot(**s) for s in data.get("snapshots", [])]
-            self.initial_value = data.get("initial_value", 0.0)
-            self.initial_benchmark = data.get("initial_benchmark", 0.0)
+        """Ladda historik från fil.
+
+        En tom eller trasig fil får aldrig krascha körningen. Den flyttas
+        undan med tidsstämpel och historiken börjar om, med varning i
+        loggen. Samma fel i portfolio.json stoppade projektet i åtta
+        månader utan att någon märkte det.
+        """
+        if not self.data_path.exists():
+            return
+
+        text = self.data_path.read_text(encoding="utf-8").strip()
+        if not text:
+            self._quarantine("filen var tom")
+            return
+
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            self._quarantine(f"filen gick inte att tolka som JSON: {exc}")
+            return
+
+        if not isinstance(data, dict):
+            self._quarantine("filen innehöll inte ett objekt")
+            return
+
+        self.snapshots = [DailySnapshot(**s) for s in data.get("snapshots", [])]
+        self.initial_value = data.get("initial_value", 0.0)
+        self.initial_benchmark = data.get("initial_benchmark", 0.0)
+
+    def _quarantine(self, reason: str) -> None:
+        """Flytta undan en oanvändbar historikfil.
+
+        Args:
+            reason: Varför filen inte gick att använda.
+        """
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.data_path.with_name(f"{self.data_path.stem}.{stamp}.trasig")
+        try:
+            self.data_path.replace(backup)
+            print(
+                f"VARNING: {self.data_path.name} kunde inte läsas ({reason}). "
+                f"Sparad som {backup.name}. Historiken börjar om."
+            )
+        except OSError as exc:
+            print(
+                f"VARNING: {self.data_path.name} kunde inte läsas ({reason}) "
+                f"och gick inte att flytta undan: {exc}"
+            )
 
     def _save(self) -> None:
         """Spara historik till fil."""

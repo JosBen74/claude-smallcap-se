@@ -341,15 +341,33 @@ class Portfolio:
         alloc["_cash"] = (self.state.cash / total) * 100
         return alloc
 
+    @property
+    def invested_capital(self) -> float:
+        """Faktiskt satsat kapital: anskaffningsvärde plus kassa.
+
+        Referens för avkastningen. Att i stället använda INITIAL_CAPITAL ger
+        grovt fel siffra så snart portföljen speglar en verklig depå, och
+        felet går vidare in i både brevet och underlaget till Claude.
+
+        Returns:
+            Satsat kapital i kronor.
+        """
+        cost = sum(pos.cost_basis for pos in self.state.positions.values())
+        return cost + self.state.cash
+
     def get_summary(self) -> dict[str, Any]:
         """Sammanfattning av portföljen.
 
         Returns:
             Dict med portföljdata
         """
-        settings = get_settings()
         total = self.total_value
-        initial = settings.initial_capital
+        initial = self.invested_capital
+
+        # Utan innehav och utan kassa finns ingen meningsfull referens.
+        # Fall tillbaka på det konfigurerade startkapitalet först då.
+        if initial <= 0:
+            initial = get_settings().initial_capital
 
         return {
             "total_value": total,

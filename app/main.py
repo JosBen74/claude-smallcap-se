@@ -122,11 +122,15 @@ def weekly_analysis(send_email: bool = False) -> None:
     console.print("Analyserar kandidater (teknisk + fundamental)...")
     candidate_stocks, technical_signals = _format_candidates_data(candidates)
 
-    # Berakna portfolj YTD (forenklad)
+    # Avkastning mot faktiskt satsat kapital, inte mot det konfigurerade
+    # startkapitalet. Med en verklig depå ger det senare grovt fel siffra,
+    # och felet går rakt in i underlaget till Claude.
     portfolio_ytd = 0.0
-    initial_capital = settings.initial_capital or 100000
-    if initial_capital > 0:
-        portfolio_ytd = ((portfolio.total_value / initial_capital) - 1) * 100
+    invested = portfolio.invested_capital
+    if invested <= 0:
+        invested = settings.initial_capital or 0
+    if invested > 0:
+        portfolio_ytd = ((portfolio.total_value / invested) - 1) * 100
 
     # Anropa Claude
     console.print("\n[bold]Skickar till Claude for djupanalys...[/bold]")
