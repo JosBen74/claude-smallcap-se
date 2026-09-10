@@ -8,6 +8,11 @@
 
 $ErrorActionPreference = 'Stop'
 
+# PowerShell 5.1 tolkar utdata fran ett native exe med systemets ANSI-kodsida.
+# Utan raden nedan blir svenska tecken fran Python mojibake i loggen.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
 $ProjectDir = 'C:\Users\josef\Privat\projekt\claude-smallcap-se'
 $LogFile    = Join-Path $ProjectDir 'logs\weekly-letter.log'
 $ReportsDir = Join-Path $ProjectDir 'data\reports'

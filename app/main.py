@@ -300,22 +300,51 @@ def _save_weekly_report(result: dict, portfolio: Portfolio) -> None:
     console.print(f"\n[dim]Rapport sparad: {filepath}[/dim]")
 
 
-def _weekly_plain_text(result: dict, portfolio: Portfolio) -> str:
+def _weekly_plain_text(result: dict, portfolio: Portfolio, kpi=None) -> str:
     """Bygg en läsbar textversion av veckobrevet.
 
     Args:
         result: Analysresultatet.
         portfolio: Portföljen.
+        kpi: Nyckeltal med jämförelse mot tidigare brev.
 
     Returns:
         Brödtext för e-postklienter som inte visar HTML.
     """
+
+    def krona(value: float) -> str:
+        """Formatera ett belopp med tecken."""
+        sign = "+" if value >= 0 else "-"
+        return f"{sign}{abs(value):,.0f} kr".replace(",", " ")
+
     lines = [
         f"Aktiebrev vecka {datetime.now().isocalendar().week}",
         f"Portföljvärde: {portfolio.total_value:,.0f} SEK".replace(",", " "),
-        "",
-        "ATT GÖRA",
     ]
+
+    if kpi is not None:
+        if kpi.since_last_letter is not None:
+            change = kpi.since_last_letter
+            lines.append(
+                f"Sedan {change.since}: {krona(change.absolute)} "
+                f"({change.percent:+.1f} %)"
+            )
+        else:
+            lines.append("Sedan förra brevet: första mätningen")
+
+        lines.append(
+            f"Totalt: {krona(kpi.total_return.absolute)} "
+            f"({kpi.total_return.percent:+.1f} %)"
+        )
+
+        if kpi.since_first_letter is not None:
+            first = kpi.since_first_letter
+            lines.append(
+                f"Sedan första brevet {first.since}: "
+                f"{krona(first.absolute)} ({first.percent:+.1f} %)"
+            )
+
+    lines.extend(["", "ATT GÖRA"])
 
     buys = result.get("buy_recommendations") or []
     sells = result.get("sell_recommendations") or []
@@ -406,11 +435,16 @@ def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
     """Skicka veckobrevet via e-post."""
     from .reporting.notifications import send_email_report
     from .reporting.weekly_letter import build_weekly_letter
+    from .reporting.weekly_snapshots import record_and_compare
 
     profiles = _collect_profiles(result, portfolio)
 
-    subject, body_html = build_weekly_letter(result, portfolio, profiles)
-    body_text = _weekly_plain_text(result, portfolio)
+    # Mätpunkten tas när brevet byggs, så serien följer breven och inte
+    # kalendern. Hoppas en vecka över jämförs mot det brev du faktiskt fick.
+    kpi = record_and_compare(portfolio)
+
+    subject, body_html = build_weekly_letter(result, portfolio, profiles, kpi)
+    body_text = _weekly_plain_text(result, portfolio, kpi)
 
     if send_email_report(subject, body_text, body_html=body_html):
         console.print("[green]Veckobrevet skickat![/green]")
