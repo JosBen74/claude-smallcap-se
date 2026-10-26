@@ -300,13 +300,14 @@ def _save_weekly_report(result: dict, portfolio: Portfolio) -> None:
     console.print(f"\n[dim]Rapport sparad: {filepath}[/dim]")
 
 
-def _weekly_plain_text(result: dict, portfolio: Portfolio, kpi=None) -> str:
+def _weekly_plain_text(result: dict, portfolio: Portfolio, kpi=None, watch=None) -> str:
     """Bygg en läsbar textversion av veckobrevet.
 
     Args:
         result: Analysresultatet.
         portfolio: Portföljen.
         kpi: Nyckeltal med jämförelse mot tidigare brev.
+        watch: Bevakade bolag med kurs.
 
     Returns:
         Brödtext för e-postklienter som inte visar HTML.
@@ -384,6 +385,23 @@ def _weekly_plain_text(result: dict, portfolio: Portfolio, kpi=None) -> str:
             "\nBehåll utan ändring: " + ", ".join(str(t) for t in holds)
         )
 
+    if watch:
+        from .data.watchlist import report_text
+
+        lines.append("\n\nBEVAKNING (du äger inte dessa)")
+        for quote in watch:
+            item = quote.item
+            if quote.price is None:
+                price = "kurs saknas"
+            else:
+                price = f"{quote.price:.2f} kr".replace(".", ",")
+                if quote.week_change is not None:
+                    price += f", vecka {quote.week_change:+.1f} %"
+            lines.append(f"\n{item.ticker} {item.name}: {price}")
+            for detail in (report_text(quote), item.note):
+                if detail:
+                    lines.append(f"  {detail}")
+
     if result.get("market_outlook"):
         lines.append(f"\n\nMARKNADSUTBLICK\n{result['market_outlook']}")
     if result.get("news_summary"):
@@ -431,6 +449,31 @@ def _collect_profiles(result: dict, portfolio: Portfolio) -> dict:
         return {}
 
 
+def _load_watch_quotes() -> list:
+    """Läs aktiva poster i bevakningslistan och hämta deras kurser.
+
+    Ett fel i bevakningsfilen får inte stoppa brevet. Avsnittet utelämnas
+    då och felet skrivs ut i loggen.
+
+    Returns:
+        Bevakade bolag med kurs, eller tom lista.
+    """
+    from datetime import date
+
+    from .data.watchlist import WatchlistError, active_items, quote_items, read_watchlist
+
+    today = date.today()
+    try:
+        items = active_items(read_watchlist(), today)
+    except WatchlistError as exc:
+        console.print(f"[yellow]Bevakningslistan hoppas över: {exc}[/yellow]")
+        return []
+
+    if items:
+        console.print(f"Hämtar kurser för {len(items)} bevakade bolag...")
+    return quote_items(items, today)
+
+
 def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
     """Skicka veckobrevet via e-post."""
     from .reporting.notifications import send_email_report
@@ -443,8 +486,10 @@ def _send_weekly_email(result: dict, portfolio: Portfolio) -> None:
     # kalendern. Hoppas en vecka över jämförs mot det brev du faktiskt fick.
     kpi = record_and_compare(portfolio)
 
-    subject, body_html = build_weekly_letter(result, portfolio, profiles, kpi)
-    body_text = _weekly_plain_text(result, portfolio, kpi)
+    watch = _load_watch_quotes()
+
+    subject, body_html = build_weekly_letter(result, portfolio, profiles, kpi, watch)
+    body_text = _weekly_plain_text(result, portfolio, kpi, watch)
 
     if send_email_report(subject, body_text, body_html=body_html):
         console.print("[green]Veckobrevet skickat![/green]")

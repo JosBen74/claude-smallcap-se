@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
+from ..data.watchlist import WatchQuote, report_text
 from ..trading.portfolio import Portfolio
 from .weekly_snapshots import Change, PortfolioKPI
 
@@ -630,6 +631,78 @@ def _holdings_table(
     """
 
 
+def _watch_section(quotes: list[WatchQuote] | None) -> str:
+    """Bygg avsnittet med bevakade bolag.
+
+    Args:
+        quotes: Bevakade bolag med kurs, eller None.
+
+    Returns:
+        HTML, eller tom sträng om listan är tom.
+    """
+    if not quotes:
+        return ""
+
+    rows: list[str] = []
+    for quote in quotes:
+        item = quote.item
+        details = [d for d in (report_text(quote), item.note) if d]
+        detail_block = ""
+        if details:
+            detail_block = (
+                f'<div style="font-size:12px;color:{INK_FAINT};margin-top:3px;'
+                f'line-height:1.4">{_esc(" · ".join(details))}</div>'
+            )
+
+        if quote.price is None:
+            price_block = (
+                f'<div style="font-size:12px;color:{CAUTION}">Kurs saknas</div>'
+            )
+        else:
+            changes = []
+            if quote.week_change is not None:
+                changes.append(f"vecka {_signed_pct(quote.week_change)}")
+            if quote.month_change is not None:
+                changes.append(f"månad {_signed_pct(quote.month_change)}")
+            tone = _tone(quote.week_change) if quote.week_change is not None else INK
+            price = f"{quote.price:.2f}".replace(".", ",") + " kr"
+            price_block = (
+                f'<div style="font-size:14px;color:{INK};font-weight:600">'
+                f"{price}</div>"
+                f'<div style="font-size:12px;color:{tone};margin-top:3px">'
+                f'{_esc(", ".join(changes))}</div>'
+            )
+
+        rows.append(
+            f"""
+            <tr>
+              <td style="padding:12px 0;border-top:1px solid {RULE};
+                vertical-align:top">
+                <div>{_ticker_link(item.ticker, 14)}
+                  <span style="font-size:13px;color:{INK_SOFT}">
+                    {_esc(item.name)}</span></div>
+                {detail_block}
+              </td>
+              <td style="padding:12px 0 12px 12px;border-top:1px solid {RULE};
+                text-align:right;vertical-align:top;white-space:nowrap">
+                {price_block}
+              </td>
+            </tr>
+            """
+        )
+
+    return f"""
+      {_heading("Bevakning")}
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;border-collapse:collapse">
+        {"".join(rows)}
+      </table>
+      <p style="font-size:12px;color:{INK_FAINT};margin:8px 0 30px;
+        line-height:1.5">Du äger inte dessa. De följs inför rapport och ingår
+        inte i rekommendationerna. Listan finns i data/watchlist.yaml.</p>
+    """
+
+
 def _prose_section(title: str, text: str) -> str:
     """Bygg en textsektion om den har innehåll.
 
@@ -654,6 +727,7 @@ def build_weekly_letter(
     portfolio: Portfolio,
     profiles: dict[str, str] | None = None,
     kpi: PortfolioKPI | None = None,
+    watch: list[WatchQuote] | None = None,
 ) -> tuple[str, str]:
     """Bygg veckobrevets ämnesrad och HTML-kropp.
 
@@ -662,6 +736,7 @@ def build_weekly_letter(
         portfolio: Portföljen som rekommendationerna gäller.
         profiles: Korta bolagsbeskrivningar per ticker.
         kpi: Nyckeltal med jämförelse mot tidigare brev.
+        watch: Bevakade bolag med kurs.
 
     Returns:
         Tupel med ämnesrad och HTML-kropp.
@@ -716,6 +791,8 @@ def build_weekly_letter(
           {_heading("Dina innehav")}
           {_holdings_table(portfolio, profiles)}
           <div style="height:32px"></div>
+
+          {_watch_section(watch)}
 
           {outlook}
           {news}
