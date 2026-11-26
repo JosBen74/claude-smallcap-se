@@ -50,3 +50,8 @@ data/performance.json
 
 # Logs
 *.log
+
+# Private: real holdings, account number, portfolio history (public repo)
+data/
+n8n-workflow-*.json
+task-config.xml
