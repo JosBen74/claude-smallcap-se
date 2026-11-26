@@ -10,6 +10,8 @@ def test_normalize_ticker():
     assert _normalize_ticker("EMBRAC-B") == "EMBRAC-B.ST"
     assert _normalize_ticker("EMBRAC-B.ST") == "EMBRAC-B.ST"
     assert _normalize_ticker("^OMXSPI") == "^OMXSPI"
+    assert _normalize_ticker("NVDA.US") == "NVDA"
+    assert _normalize_ticker("USDSEK=X") == "USDSEK=X"
 
 
 def test_sample_tickers_exist():

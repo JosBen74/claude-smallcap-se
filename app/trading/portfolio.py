@@ -302,11 +302,23 @@ class Portfolio:
 
     def update_prices(self) -> None:
         """Uppdatera aktuella priser för alla positioner."""
+        fx_cache: dict[str, float] = {}
         for ticker, pos in self.state.positions.items():
             try:
                 info = get_stock_info(ticker)
                 if info.get("current_price"):
-                    pos.current_price = info["current_price"]
+                    price = float(info["current_price"])
+                    currency = info.get("currency") or "SEK"
+                    if currency != "SEK":
+                        # avg_cost is in SEK, so the price must be too.
+                        if currency not in fx_cache:
+                            fx = get_stock_info(f"{currency}SEK=X")
+                            rate = fx.get("current_price")
+                            if not rate:
+                                raise ValueError(f"saknar växelkurs {currency}SEK")
+                            fx_cache[currency] = float(rate)
+                        price *= fx_cache[currency]
+                    pos.current_price = price
                     pos.last_updated = datetime.now().isoformat()
             except Exception as e:
                 print(f"Kunde inte uppdatera pris för {ticker}: {e}")

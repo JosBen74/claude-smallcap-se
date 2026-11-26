@@ -67,8 +67,13 @@ if (Test-Path $venv) {
 
 $exitCode = 0
 try {
-    $output = & python -m app.main weekly --email 2>&1
+    # PS 5.1 turns every stderr line of a native exe into an ErrorRecord with
+    # 2>&1; under 'Stop' a harmless yfinance warning aborts the run. The exit
+    # code and the report-on-disk check below are the real failure signals.
+    $ErrorActionPreference = 'Continue'
+    $output = & python -m app.main weekly --email 2>&1 | ForEach-Object { "$_" }
     $exitCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
     Add-Content -Path $LogFile -Value $output -Encoding utf8
 } catch {
     $exitCode = 1

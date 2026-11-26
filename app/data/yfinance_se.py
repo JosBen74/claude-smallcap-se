@@ -98,8 +98,12 @@ def _normalize_ticker(ticker: str) -> str:
     Returns:
         Symbol med .ST suffix om det saknas
     """
-    if ticker.startswith("^"):
-        return ticker  # Index behåller prefix
+    if ticker.startswith("^") or "=" in ticker:
+        return ticker  # Index and FX pairs keep their form
+    if ticker.endswith(".US"):
+        # US listings have no suffix on Yahoo. ".US" marks them explicitly,
+        # since a bare ticker would otherwise get ".ST" appended.
+        return ticker[: -len(".US")]
     if not ticker.endswith(".ST"):
         return f"{ticker}.ST"
     return ticker
